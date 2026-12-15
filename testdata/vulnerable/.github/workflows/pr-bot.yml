@@ -1,0 +1,42 @@
+# DELIBERATELY VULNERABLE FIXTURE: every issue below is intentional. Do not copy.
+name: PR bot
+on:
+  pull_request_target:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+
+env:
+  ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Echo the title
+        run: |
+          echo "Title: ${{ github.event.pull_request.title }}"
+          echo "BRANCH=${{ github.head_ref }}" >> $GITHUB_ENV
+      - uses: some-org/label-action@main
+      - uses: third-party/deploy@v2
+        env:
+          AWS_ACCESS_KEY_ID: AKIAIOSFODNN7EXAMPLE
+      - name: Install tool
+        run: curl -fsSL https://example.com/install.sh | sudo bash
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            console.log("${{ github.event.comment.body }}")
+
+  self-hosted-build:
+    runs-on: [self-hosted, linux]
+    permissions: write-all
+    steps:
+      - uses: actions/checkout@v4
+
+  call-release:
+    uses: my-org/shared/.github/workflows/release.yml@v1
+    secrets: inherit
