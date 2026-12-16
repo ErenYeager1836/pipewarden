@@ -1,0 +1,80 @@
+name: pipewarden Workflow Security Audit
+description: Audit GitHub Actions workflows for pwn requests, script injection, unpinned actions and risky permissions.
+author: ErenYeager1836
+branding:
+  icon: lock
+  color: blue
+
+inputs:
+  path:
+    description: Repository root, workflow directory or workflow files to audit, separated by spaces
+    default: "."
+  min-severity:
+    description: Hide findings below this severity (info, low, medium, high, critical)
+    default: "info"
+  fail-on:
+    description: Fail the job when a finding is at or above this severity ("none" never fails on findings)
+    default: "high"
+  disable:
+    description: Rule IDs to skip, separated by commas (see the README for the list)
+    default: ""
+  upload-sarif:
+    description: Upload results to GitHub code scanning; needs the security-events write permission ("true" or "false")
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report written by the audit
+    value: ${{ steps.audit.outputs.sarif-file }}
+  exit-code:
+    description: Exit code of the audit (0 clean, 1 a finding reached fail-on, 2 error)
+    value: ${{ steps.audit.outputs.exit }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      with:
+        go-version: "1.23"
+        cache: false
+    - name: Build pipewarden
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        cd "$ACTION_PATH"
+        go build -o "$RUNNER_TEMP/pipewarden" ./cmd/pipewarden
+    - name: Audit workflows
+      id: audit
+      shell: bash
+      env:
+        PW_PATH: ${{ inputs.path }}
+        PW_MIN: ${{ inputs.min-severity }}
+        PW_FAIL: ${{ inputs.fail-on }}
+        PW_DISABLE: ${{ inputs.disable }}
+      run: |
+        set +e
+        read -r -a targets <<< "$PW_PATH"
+        flags=(--min-severity "$PW_MIN")
+        for rule in ${PW_DISABLE//,/ }; do flags+=(--disable "$rule"); done
+        bin="$RUNNER_TEMP/pipewarden"
+        sarif="$RUNNER_TEMP/pipewarden.sarif"
+        "$bin" "${flags[@]}" --fail-on "$PW_FAIL" -format sarif -o "$sarif" "${targets[@]}"
+        code=$?
+        echo "exit=$code" >> "$GITHUB_OUTPUT"
+        echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+        "$bin" "${flags[@]}" --fail-on none --no-color "${targets[@]}"
+    - name: Upload SARIF
+      if: inputs.upload-sarif == 'true' && steps.audit.outputs.exit != '2'
+      uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      with:
+        sarif_file: ${{ steps.audit.outputs.sarif-file }}
+        category: pipewarden
+    - name: Fail on findings
+      if: steps.audit.outputs.exit != '0'
+      shell: bash
+      env:
+        AUDIT_EXIT: ${{ steps.audit.outputs.exit }}
+      run: |
+        echo "::error::pipewarden exited with code $AUDIT_EXIT"
+        exit 1

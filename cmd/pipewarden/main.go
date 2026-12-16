@@ -44,8 +44,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Usage: pipewarden [flags] [path...]\n\nPaths may be a repository root, a .github/workflows directory or a workflow file (default: .).\n\nFlags:")
 		fset.PrintDefaults()
 	}
-	if err := fset.Parse(args); err != nil {
-		return 2
+	// Go's flag package stops at the first non-flag argument; keep parsing so that flags may
+	// come before or after the paths ("pipewarden repo --fail-on none").
+	var paths []string
+	for rest := args; ; {
+		if err := fset.Parse(rest); err != nil {
+			return 2
+		}
+		rest = fset.Args()
+		if len(rest) == 0 {
+			break
+		}
+		paths = append(paths, rest[0])
+		rest = rest[1:]
 	}
 	if showVer {
 		fmt.Fprintln(stdout, "pipewarden", version)
@@ -57,7 +68,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	paths := fset.Args()
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}

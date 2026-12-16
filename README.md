@@ -62,21 +62,43 @@ pipewarden --list-rules
 Exit codes: `0` clean, `1` a finding at or above `--fail-on` (default `high`), `2` usage error or
 a workflow that could not be parsed (an unreadable file never passes silently).
 
-### In CI with code-scanning annotations
+### GitHub Action
 
 ```yaml
 permissions:
   contents: read
-  security-events: write
-steps:
-  - uses: actions/checkout@v4
-  - uses: actions/setup-go@v5
-    with: { go-version: "1.23" }
-  - run: go install github.com/ErenYeager1836/pipewarden/cmd/pipewarden@latest
-  - run: pipewarden -format sarif -o pipewarden.sarif --fail-on none
-  - uses: github/codeql-action/upload-sarif@v3
-    with: { sarif_file: pipewarden.sarif }
+  security-events: write   # lets the action upload findings to code scanning
+
+jobs:
+  pipewarden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ErenYeager1836/pipewarden@v0
+        with:
+          fail-on: high
 ```
+
+Findings appear in **Security > Code scanning** with the exact line.
+
+| Input | Default | Purpose |
+|---|---|---|
+| `path` | `.` | Repository root, workflow directory or files (space-separated) |
+| `min-severity` | `info` | Hide findings below this level |
+| `fail-on` | `high` | Fail the job at or above this severity (`none` never fails on findings) |
+| `disable` | | Rule IDs to skip, comma-separated |
+| `upload-sarif` | `true` | Upload to code scanning (needs `security-events: write`) |
+
+Outputs: `sarif-file` (path of the report) and `exit-code`.
+
+### Without the Action
+
+```bash
+go install github.com/ErenYeager1836/pipewarden/cmd/pipewarden@latest
+pipewarden -format sarif -o pipewarden.sarif --fail-on none
+```
+
+Flags may come before or after the paths (`pipewarden . --fail-on none` works).
 
 ## How it works
 
